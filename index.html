@@ -1821,6 +1821,13 @@ function setMenu(open){
   if(b){ b.setAttribute("aria-expanded",open?"true":"false"); b.setAttribute("aria-label",open?"Close the menu":"Open the menu"); }
 }
 document.addEventListener("keydown",function(e){ if(e.key==="Escape") setMenu(false); });
+// The calendar inside this page has its own switch: keep both in step.
+window.addEventListener("storage",function(e){
+  if(e.key!=="elewanaTheme") return;
+  if(e.newValue==="dark") document.documentElement.setAttribute("data-theme","dark");
+  else document.documentElement.removeAttribute("data-theme");
+  paintThemeButton();
+});
 
 function wireTopbar(){
   setMenu(false);
