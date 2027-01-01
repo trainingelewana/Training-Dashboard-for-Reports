@@ -1879,46 +1879,79 @@ function showCalendar(){
   wireTopbar();
 }
 // ================================================================
-// ANNUAL COMPARISON — 2026 against 2027, from the same training reports
+// ANNUAL COMPARISON — 2026 against 2027, from the group's total training hours
 // ================================================================
-var CMP={ data:null, period:"year", metric:"reports", propA:"", propB:"", monthProp:"", monthMetric:"reports" };
+// Annual Comparison: total training hours in the Group Overview sheet, the same published link as the YTD page.
+// The trackers start again for 2027 on 8 January 2027, and the 2026 hours then leave that sheet, so they are kept
+// here. A property's own 2026 rows are used for as long as the sheet still has them.
+// Per property: team members by month, hours by month, hours for the year, hours by category, hours by department.
+var HOURS_CATS=["On-the-Job Coaching","SOP Training","Toolbox Talk","Online (Lobster Ink)","Workshop / Formal Session","Compliance Training"];
+var HOURS_2026={taken:"1 January 2027",depts:[],rows:{}};
+var CMP={ data:null, live:true, period:"year", propA:"", propB:"", monthProp:"", monthMetric:"hours" };
 var CMP_YEARS=["2026","2027"];
+var HOURS_TARGET=50;
+function cmpNum(v){ return v.toLocaleString("en-GB",{maximumFractionDigits:1}); }
 var CMP_METRICS={
-  reports:{name:"Training reports",fmt:function(v){return String(v);}},
-  pax:{name:"Participants",fmt:function(v){return Math.round(v).toLocaleString("en-GB");}},
-  sat:{name:"Average satisfaction",fmt:function(v){return Math.round(v*100)+"%";}},
-  session:{name:"Training hours delivered",fmt:function(v){return v.toLocaleString("en-GB",{maximumFractionDigits:1})+" h";}},
-  indiv:{name:"Individual hours logged",fmt:function(v){return v.toLocaleString("en-GB",{maximumFractionDigits:1})+" h";}},
-  props:{name:"Properties with a report",fmt:function(v){return String(v);}}
+  hours:{name:"Total training hours",fmt:function(v){return cmpNum(v)+" h";}},
+  avg:{name:"Average hours per team member",fmt:function(v){return cmpNum(v)+" h";}},
+  pct:{name:"Progress to "+HOURS_TARGET+" hours each",fmt:function(v){return Math.round(v*100)+"%";}},
+  team:{name:"Team members",fmt:function(v){return Math.round(v).toLocaleString("en-GB");}},
+  props:{name:"Properties with training hours",fmt:function(v){return String(v);}},
+  reached:{name:"Properties at "+HOURS_TARGET+" hours each",fmt:function(v){return String(v);}}
 };
-// Month (1-12) a report belongs to, or 0. Dates are typed by hand, so look for the first month name.
-function reportMonth(rep){
-  var names=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
-  var found=0;
-  [rep.monthYear,rep.reportDate].forEach(function(t){
-    if(found) return;
-    var m=String(t||"").toLowerCase().match(/jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec/);
-    if(m){ found=names.indexOf(m[0])+1; return; }
-    var iso=String(t||"").match(/\b20\d\d-(\d\d)-\d\d/), dmy=String(t||"").match(/\b\d{1,2}[\/.](\d{1,2})[\/.]20\d\d/);
-    var n=iso?+iso[1]:dmy?+dmy[1]:0;
-    if(n>=1&&n<=12) found=n;
+// {year:{code:{team:[12],hours:[12],total,cats:{},depts:{}}}} from the Group Overview rows.
+function parseHoursByYear(rows){
+  var out={}, cur=null, names=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"], yearOf={};
+  rows.forEach(function(r){
+    var c0=String(r[0]||"").trim(), c1=String(r[1]||"").trim();
+    if(YTD_CODE_MAP[c0]){
+      var mi=names.indexOf(c1.slice(0,3).toLowerCase()), y=(c1.match(/\b20\d\d\b/)||[])[0], iso=c1.match(/^20\d\d-(\d\d)/), dmy=c1.match(/^\d{1,2}\/(\d{1,2})\/20\d\d/);
+      if(iso) mi=+iso[1]-1; else if(dmy) mi=+dmy[1]-1;
+      if(mi<0||!y) return;
+      out[y]=out[y]||{}; yearOf[c0]=yearOf[c0]||y;
+      cur=out[y][c0]=out[y][c0]||{team:[],hours:[],total:0,cats:{},depts:{}};
+      cur.team[mi]=ytdCSVNumber(r[2]); cur.hours[mi]=ytdCSVNumber(r[3]);
+      var cat=String(r[17]||"").trim(), ch=ytdCSVNumber(r[18]);
+      if(/^compliance/i.test(cat)) cat="Compliance Training";
+      if(cat&&ch) cur.cats[cat]=ch;
+    } else if(c1==="TOTAL"&&cur){ cur.total=ytdCSVNumber(r[3]); cur=null; }
   });
-  return found;
+  var d=parseDeptHoursBlock(rows);
+  Object.keys(d).forEach(function(code){ var y=yearOf[code]; if(!y) return;
+    Object.keys(d[code]).forEach(function(n){ if(d[code][n]) out[y][code].depts[n]=d[code][n]; }); });
+  return out;
 }
-function cmpTotals(items){
-  var t={reports:items.length,pax:0,session:0,indiv:0,sat:null,props:0}, sum=0, n=0, seen={};
-  items.forEach(function(x){
-    t.pax+=x.rep.participants||0; t.session+=x.rep.sessionHours||0; t.indiv+=x.rep.totalIndivHours||0;
-    if(x.rep.overallSat>0){ sum+=x.rep.overallSat; n++; }
-    if(x.meta.tile) seen[x.meta.property]=1;
+// Kept 2026 hours, with the sheet's own rows on top where it still has them.
+function hoursWithKept(live){
+  var kept={};
+  Object.keys(HOURS_2026.rows).forEach(function(c){
+    var r=HOURS_2026.rows[c], o={team:r[0],hours:r[1],total:r[2],cats:{},depts:{}};
+    r[3].forEach(function(v,i){ if(v) o.cats[HOURS_CATS[i]]=v; });
+    r[4].forEach(function(v,i){ if(v) o.depts[HOURS_2026.depts[i]]=v; });
+    kept[c]=o;
   });
-  if(n) t.sat=sum/n;
-  t.props=Object.keys(seen).length;
+  var now=(live&&live["2026"])||{};
+  Object.keys(now).forEach(function(c){ if(now[c].total>0) kept[c]=now[c]; });
+  return {"2026":kept,"2027":(live&&live["2027"])||{}};
+}
+// Totals for some properties, over the first `to` months (12 = the whole year).
+function cmpTotals(year,codes,to){
+  var t={hours:0,team:0,props:0,reached:0,avg:null,pct:null};
+  codes.forEach(function(c){
+    var p=CMP.data[year][c]; if(!p) return;
+    var h=to===12?p.total:0, s=0, n=0;
+    for(var i=0;i<to;i++){ if(to<12) h+=p.hours[i]||0; if(p.team[i]>0){ s+=p.team[i]; n++; } }
+    var team=n?s/n:0;
+    t.hours+=h; t.team+=team;
+    if(h>0) t.props++;
+    if(team&&h/team>=HOURS_TARGET) t.reached++;
+  });
+  if(t.team){ t.avg=t.hours/t.team; t.pct=t.avg/HOURS_TARGET; }
   return t;
 }
 function cmpChange(key,a,b){
   if(a==null||b==null) return "No figure to compare yet";
-  if(key==="sat"){ var d=Math.round(b*100)-Math.round(a*100); return d===0?"Same as 2026":Math.abs(d)+" point"+(Math.abs(d)===1?"":"s")+(d>0?" higher":" lower")+" than 2026"; }
+  if(key==="pct"){ var d=Math.round(b*100)-Math.round(a*100); return d===0?"Same as 2026":Math.abs(d)+" point"+(Math.abs(d)===1?"":"s")+(d>0?" higher":" lower")+" than 2026"; }
   var diff=b-a; if(Math.abs(diff)<0.05) return "Same as 2026";
   if(!a) return "None in 2026";
   return CMP_METRICS[key].fmt(Math.abs(diff))+(diff>0?" more":" fewer")+" than 2026 ("+(diff>0?"+":"−")+Math.round(Math.abs(diff)/a*100)+"%)";
@@ -1981,110 +2014,91 @@ function showComparison(){
   STATE.view="comparison";
   app.innerHTML=renderTopbar()+
     '<div class="section-wrap" style="padding-top:60px;text-align:center;"><div class="spinner" style="margin:0 auto 16px;"></div>'+
-    '<p style="color:var(--mist);font-size:14px;">Loading the 2026 and 2027 reports…</p></div>';
+    '<p style="color:var(--mist);font-size:14px;">Loading the 2026 and 2027 training hours…</p></div>';
   wireTopbar();
-  loadRegistry(function(){
-    mergeLocalOverrides();
-    var all=allLoadedReports().filter(function(r){ return CMP_YEARS.indexOf(String(r.year))>-1; });
-    var out=[], failed=0, pending=all.length;
-    function done(){ if(STATE.view==="comparison"){ CMP.data=out; CMP.failed=failed; renderComparison(); } }
-    if(!pending){ done(); return; }
-    all.forEach(function(item){
-      fetchCSV(item.url,function(err,rows){
-        if(err||!rows) failed++;
-        else { var rep=extractReport(rows); out.push({meta:item,rep:rep,month:reportMonth(rep)}); }
-        if(--pending===0) done();
-      });
-    });
+  fetchCSV(YTD_CSV_URL,function(err,rows){
+    var live=err||!rows?null:parseHoursByYear(rows);
+    CMP.live=!!live&&Object.keys(live).length>0;
+    CMP.data=hoursWithKept(live);
+    if(STATE.view==="comparison") renderComparison();
   });
 }
 function renderComparison(){
   var now=new Date(), upTo=now.getFullYear()>2027?12:now.getFullYear()<2027?0:now.getMonth()+1;
   var full=["January","February","March","April","May","June","July","August","September","October","November","December"];
-  var span=upTo===1?"January":"January to "+full[Math.max(upTo,1)-1];
-  var same=CMP.period==="same";
-  var undated=CMP.data.filter(function(x){ return !x.month; }).length;
-  var use=CMP.data.filter(function(x){ return !same||(x.month&&x.month<=upTo); });
-  var by=CMP_YEARS.map(function(y){ return use.filter(function(x){ return String(x.meta.year)===y; }); });
-  var tot=by.map(cmpTotals);
-  function val(items,key){ return items.length||key!=="sat"?cmpTotals(items)[key]:null; }
-  function grouped(nameOf,key){
+  var span=upTo<=1?"January":"January to "+full[upTo-1];
+  var same=CMP.period==="same", to=same?Math.max(upTo,1):12;
+  var codes=Object.keys(YTD_CODE_MAP).filter(function(c){ return CMP_YEARS.some(function(y){ var p=CMP.data[y][c]; return p&&p.total>0; }); });
+  function nm(c){ return YTD_CODE_MAP[c].name; }
+  var tot=CMP_YEARS.map(function(y){ return cmpTotals(y,codes,to); });
+  var has27=tot[1].hours>0;
+  function byKind(kind){
     var names={};
-    by.forEach(function(list,i){ list.forEach(function(x){ var n=nameOf(x); if(!n) return; (names[n]=names[n]||[[],[]])[i].push(x); }); });
-    return Object.keys(names).map(function(n){ return {name:n,v:names[n].map(function(l){ return val(l,key); })}; })
-      .sort(function(a,b){ return Math.max(b.v[0]||0,b.v[1]||0)-Math.max(a.v[0]||0,a.v[1]||0)||(a.name<b.name?-1:1); });
+    CMP_YEARS.forEach(function(y,i){ codes.forEach(function(c){ var p=CMP.data[y][c]; if(!p) return;
+      Object.keys(p[kind]).forEach(function(n){ (names[n]=names[n]||[0,0])[i]+=p[kind][n]; }); }); });
+    return sorted(Object.keys(names).map(function(n){ return {name:n,v:names[n]}; }));
   }
-  var m=CMP_METRICS[CMP.metric], sat=CMP.metric==="sat";
-  function draw(rows){ return sat?cmpFigures(rows,m.fmt):cmpPies(rows,m.fmt); }
-  var q={};
-  by.forEach(function(list,i){ list.forEach(function(x){ x.rep.questions.forEach(function(k){
-    if(!(k.score>0)) return;
-    var e=q[k.qnum]=q[k.qnum]||{label:k.label,s:[0,0],n:[0,0]}; e.s[i]+=k.score; e.n[i]++;
-  }); }); });
-  var qRows=Object.keys(q).sort(function(a,b){ return parseInt(a.slice(1),10)-parseInt(b.slice(1),10); }).map(function(k){
-    return {name:k+" — "+q[k].label,v:[0,1].map(function(i){ return q[k].n[i]?q[k].s[i]/q[k].n[i]:null; })}; });
+  function sorted(rows){ return rows.sort(function(a,b){ return Math.max(b.v[0]||0,b.v[1]||0)-Math.max(a.v[0]||0,a.v[1]||0)||(a.name<b.name?-1:1); }); }
+  function byProp(key){ return sorted(codes.map(function(c){ return {name:nm(c),v:CMP_YEARS.map(function(y){ return cmpTotals(y,[c],to)[key]; })}; })); }
   function seg(attr,opts,cur){ return '<div class="seg" role="group">'+opts.map(function(o){ return '<button type="button" data-'+attr+'="'+o[0]+'" aria-pressed="'+(o[0]===cur)+'">'+o[1]+'</button>'; }).join('')+'</div>'; }
-  var noteParts=[];
-  if(!by[1].length) noteParts.push('<strong style="color:var(--cream);">There are no 2027 reports'+(same?' for '+span:'')+' yet.</strong> They show here as soon as their CSV links are in column X of the 2027 Group Training Plan.');
-  if(same) noteParts.push('Both years count '+span+' only.'+(undated?' '+undated+' report'+(undated===1?' has':'s have')+' no readable month and '+(undated===1?'is':'are')+' left out.':''));
-  else noteParts.push('2026 is the full year. 2027 is the year so far.');
-  noteParts.push('Average satisfaction leaves out reports that have no feedback scores.');
-  if(CMP.failed) noteParts.push(CMP.failed+' report'+(CMP.failed===1?'':'s')+' could not be opened and '+(CMP.failed===1?'is':'are')+' not counted.');
-  var nameProp=function(x){ return x.meta.property; }, nameCat=function(x){ return String(x.rep.trainingCategory||"").trim()||"No category given"; };
-  // Every property that has a report in either year, whatever months are chosen above
-  var props={}; CMP.data.forEach(function(x){ if(x.meta.property) props[x.meta.property]=(props[x.meta.property]||0)+1; });
-  var names=Object.keys(props).sort(), most=names.slice().sort(function(a,b){ return props[b]-props[a]||(a<b?-1:1); });
-  if(names.indexOf(CMP.propA)<0) CMP.propA=most[0]||"";
-  if(names.indexOf(CMP.propB)<0) CMP.propB=most[1]||most[0]||"";
-  if(names.indexOf(CMP.monthProp)<0) CMP.monthProp="";
+  function sub(t,first){ return '<h3 style="font-size:15px;color:var(--cream);margin:'+(first?6:28)+'px 0 6px;">'+t+'</h3>'; }
+  var hoursFmt=CMP_METRICS.hours.fmt, note=[];
+  if(!has27) note.push('<strong style="color:var(--cream);">There are no 2027 hours yet.</strong> They show here as soon as the property trackers start logging 2027.');
+  note.push(same?'Both years count '+span+' only.':'2026 is the full year. 2027 is the year so far.');
+  note.push('The hours are the total training hours in the Group Overview, for every team member and every type of training.');
+  if(!CMP.live) note.push('The Group Overview could not be reached just now, so only the saved 2026 hours are shown.');
+  var byName=codes.slice().sort(function(a,b){ return nm(a)<nm(b)?-1:1; });
+  var most=codes.slice().sort(function(a,b){ return cmpTotals("2026",[b],12).hours-cmpTotals("2026",[a],12).hours; });
+  if(codes.indexOf(CMP.propA)<0) CMP.propA=most[0]||"";
+  if(codes.indexOf(CMP.propB)<0) CMP.propB=most[1]||most[0]||"";
+  if(codes.indexOf(CMP.monthProp)<0) CMP.monthProp="";
   function pick(id,label,cur,any){ return '<label class="cmp-pick" for="'+id+'"><span>'+label+'</span><select id="'+id+'">'+(any?'<option value="">'+any+'</option>':'')+
-    names.map(function(n){ return '<option value="'+esc(n)+'"'+(n===cur?' selected':'')+'>'+esc(n)+'</option>'; }).join('')+'</select></label>'; }
-  function propCard(name){
-    var t=by.map(function(l){ return cmpTotals(l.filter(function(x){ return x.meta.property===name; })); });
-    return '<div class="cmp-kpi"><h3 class="cmp-pname">'+esc(name)+'</h3>'+['reports','pax','sat','session','indiv'].map(function(k){
-      return {k:k,row:cmpFigures([{name:CMP_METRICS[k].name,v:[t[0][k],t[1][k]],keep:k!=='sat'}],CMP_METRICS[k].fmt).replace(/^.*<tbody>|<\/tbody>.*$/g,'')}; })
-      .reduce(function(h,x){ return h+x.row; },'<div class="cmp-pkey"><table><thead><tr><th>Measure</th><th>2026</th><th>2027</th></tr></thead><tbody>')+'</tbody></table></div></div>';
+    byName.map(function(c){ return '<option value="'+c+'"'+(c===cur?' selected':'')+'>'+esc(nm(c))+'</option>'; }).join('')+'</select></label>'; }
+  function tableRows(rows,fmt){ return cmpFigures(rows,fmt).replace(/^.*<tbody>|<\/tbody>.*$/g,''); }
+  function propCard(c){
+    if(!c) return '';
+    var t=CMP_YEARS.map(function(y){ return cmpTotals(y,[c],to); });
+    return '<div class="cmp-kpi"><h3 class="cmp-pname">'+esc(nm(c))+'</h3><div class="cmp-pkey"><table><thead><tr><th>Measure</th><th>2026</th><th>2027</th></tr></thead><tbody>'+
+      ['hours','avg','pct','team'].map(function(k){ return tableRows([{name:CMP_METRICS[k].name,v:[t[0][k],t[1][k]]}],CMP_METRICS[k].fmt); }).join('')+
+      (same?'':tableRows(HOURS_CATS.map(function(n){ return {name:n,v:CMP_YEARS.map(function(y){ var p=CMP.data[y][c]; return p?p.cats[n]:null; })}; }),hoursFmt))+
+      '</tbody></table></div></div>';
   }
-  var mm=CMP_METRICS[CMP.monthMetric], monthly=CMP_YEARS.map(function(y,i){
-    var out=[]; for(var k=1;k<=12;k++){
-      var l=CMP.data.filter(function(x){ return String(x.meta.year)===y&&x.month===k&&(!CMP.monthProp||x.meta.property===CMP.monthProp); });
-      out.push(i===1&&k>upTo&&!l.length?null:cmpTotals(l)[CMP.monthMetric]); }
-    return out; });
+  var mm=CMP_METRICS[CMP.monthMetric], list=CMP.monthProp?[CMP.monthProp]:codes;
+  var monthly=CMP_YEARS.map(function(y,i){ return full.map(function(x,k){
+    var h=0,t=0,seen=false; list.forEach(function(c){ var p=CMP.data[y][c]; if(p&&p.hours[k]!=null){ seen=true; h+=p.hours[k]; t+=p.team[k]||0; } });
+    if(!seen||(i===1&&!h&&k+1>=upTo)) return null;
+    return CMP.monthMetric==='hours'?h:t?h/t:null; }); });
   app.innerHTML=renderTopbar()+
     '<div class="group-banner"><div><h2>Annual Comparison: 2026 and 2027</h2>'+
-      '<div class="gb-meta">Specialised training reports: '+by[0].length+' in 2026, '+by[1].length+' in 2027</div></div></div>'+
+      '<div class="gb-meta">Group total training hours: '+hoursFmt(tot[0].hours)+' in 2026, '+(has27?hoursFmt(tot[1].hours):'none yet')+' in 2027</div></div></div>'+
     '<div class="section-wrap">'+
       '<div class="cmp-bar">'+seg('period',[['year','Full year'],['same','Same months ('+span+')']],CMP.period)+'</div>'+
-      '<p class="cmp-note">'+noteParts.join(' ')+'</p>'+
-      '<div class="cmp-kpis">'+['reports','pax','sat','session','indiv','props'].map(function(k){
+      '<p class="cmp-note">'+note.join(' ')+'</p>'+
+      '<div class="cmp-kpis">'+['hours','avg','pct','team','props','reached'].map(function(k){
         var f=CMP_METRICS[k].fmt;
         return '<div class="cmp-kpi"><h3>'+CMP_METRICS[k].name+'</h3><div class="pair">'+tot.map(function(t,i){
-          return '<div><div class="yr"><i style="background:var(--y'+CMP_YEARS[i]+')"></i>'+CMP_YEARS[i]+'</div><div class="num">'+(t[k]==null?'–':f(t[k]))+'</div></div>'; }).join('')+
-          '</div><div class="chg">'+(by[1].length?cmpChange(k,tot[0][k],tot[1][k]):'No 2027 figure yet')+'</div></div>';
+          return '<div><div class="yr"><i style="background:var(--y'+CMP_YEARS[i]+')"></i>'+CMP_YEARS[i]+'</div><div class="num">'+(t[k]==null||(i&&!has27)?'–':f(t[k]))+'</div></div>'; }).join('')+
+          '</div><div class="chg">'+(has27?cmpChange(k,tot[0][k],tot[1][k]):'No 2027 figure yet')+'</div></div>';
       }).join('')+'</div>'+
-      (use.length?
-      '<div class="rpt-section"><div class="rpt-section-title">By property and by category</div>'+
-        '<div class="cmp-bar">'+seg('metric',['reports','pax','sat','session','indiv'].map(function(k){ return [k,CMP_METRICS[k].name]; }),CMP.metric)+'</div>'+(sat?'<p class="cmp-note">Satisfaction is an average, not a share of a total, so it shows as figures and not as a pie chart.</p>':'')+
-        '<h3 style="font-size:15px;color:var(--cream);margin:6px 0;">'+m.name+' by property</h3>'+draw(grouped(nameProp,CMP.metric))+
-        '<h3 style="font-size:15px;color:var(--cream);margin:28px 0 6px;">'+m.name+' by training category</h3>'+draw(grouped(nameCat,CMP.metric))+
+      '<div class="rpt-section"><div class="rpt-section-title">Where the hours come from</div>'+
+        sub('Training hours by property',true)+cmpPies(byProp('hours'),hoursFmt)+
+        (same?'<p class="cmp-note" style="margin-top:20px;">Hours by category and by department are only kept for the whole year. Choose Full year to see them.</p>':
+          sub('Training hours by category')+cmpPies(byKind('cats'),hoursFmt)+
+          sub('Training hours by department')+cmpPies(byKind('depts'),hoursFmt))+
+        sub('Average hours per team member')+cmpFigures(byProp('avg'),CMP_METRICS.avg.fmt,null,'Property')+
       '</div>'+
       '<div class="rpt-section"><div class="rpt-section-title">Property against property</div>'+
         '<div class="cmp-picks">'+pick('cmpA','First property',CMP.propA)+pick('cmpB','Second property',CMP.propB)+'</div>'+
-        '<div class="cmp-two">'+propCard(CMP.propA)+propCard(CMP.propB)+'</div>'+
-        '<p class="cmp-note" style="margin-top:12px;">Each report counts under the property it was written for. Reports shared by several properties are not split between them.</p></div>'+
+        '<div class="cmp-two">'+propCard(CMP.propA)+propCard(CMP.propB)+'</div></div>'+
       '<div class="rpt-section"><div class="rpt-section-title">Month by month</div>'+
         '<div class="cmp-picks">'+pick('cmpM','Property',CMP.monthProp,'All properties')+'</div>'+
-        '<div class="cmp-bar">'+seg('mmetric',['reports','pax','sat','session','indiv'].map(function(k){ return [k,CMP_METRICS[k].name]; }),CMP.monthMetric)+'</div>'+
-        '<h3 style="font-size:15px;color:var(--cream);margin:6px 0 10px;">'+mm.name+(CMP.monthProp?', '+esc(CMP.monthProp):', all properties')+'</h3>'+
-        cmpLines(monthly,mm.fmt,CMP.monthMetric==='sat')+
-        (undated?'<p class="cmp-note" style="margin-top:12px;">'+undated+' report'+(undated===1?' has':'s have')+' no readable month and '+(undated===1?'is':'are')+' not in this chart.</p>':'')+'</div>'+
-      (qRows.length?'<div class="rpt-section"><div class="rpt-section-title">Feedback scores by question</div>'+cmpFigures(qRows,CMP_METRICS.sat.fmt)+'</div>':'')
-      :'<div class="empty-state"><p>There are no reports for these months in either year.</p></div>')+
+        '<div class="cmp-bar">'+seg('mmetric',['hours','avg'].map(function(k){ return [k,CMP_METRICS[k].name]; }),CMP.monthMetric)+'</div>'+
+        '<h3 style="font-size:15px;color:var(--cream);margin:6px 0 10px;">'+mm.name+(CMP.monthProp?', '+esc(nm(CMP.monthProp)):', all properties')+'</h3>'+
+        cmpLines(monthly,mm.fmt)+'</div>'+
     '</div><div class="cmp-tip" id="cmpTip" role="status"></div>';
   wireTopbar();
   function keepPlace(){ var y=window.scrollY; renderComparison(); window.scrollTo(0,y); }
   app.querySelectorAll('[data-period]').forEach(function(b){ b.addEventListener('click',function(){ CMP.period=b.getAttribute('data-period'); keepPlace(); }); });
-  app.querySelectorAll('[data-metric]').forEach(function(b){ b.addEventListener('click',function(){ CMP.metric=b.getAttribute('data-metric'); keepPlace(); }); });
   app.querySelectorAll('[data-mmetric]').forEach(function(b){ b.addEventListener('click',function(){ CMP.monthMetric=b.getAttribute('data-mmetric'); keepPlace(); }); });
   [['cmpA','propA'],['cmpB','propB'],['cmpM','monthProp']].forEach(function(p){ var e=document.getElementById(p[0]); if(e) e.addEventListener('change',function(){ CMP[p[1]]=e.value; keepPlace(); document.getElementById(p[0]).focus({preventScroll:true}); }); });
   var tip=document.getElementById('cmpTip');
