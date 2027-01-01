@@ -1317,65 +1317,111 @@ var modalEl = document.getElementById("adminModal");
 // PERSISTENCE
 // ================================================================
 // ================================================================
-// REGISTRY — Live Google Sheet (add rows there, dashboard updates for everyone)
+// REPORT LIST — read live from the 2027 Group Training Plan
 // ================================================================
-// This is the published CSV link for the "Elewana Training Report Registry" sheet.
-// Column A = Property Name, Column B = Report Title, Column C = Published CSV Link
-// Add a new row there every time you complete a report — no code changes needed.
-var REPORT_REGISTRY_DEFAULT_YEAR = "2026"; // Current registry is the historic 2026 report source.
+// 2026 reports: the plan's "Training Reports 2026" tab.
+// 2027 reports: the plan's "Training Report CSV Link" column (column X).
+// The plan itself is private; its script hands out only the report links.
+// If that fails, the last list this device loaded is used, then the old
+// "Elewana Training Report Registry" sheet (2026 reports only).
+var REPORT_REGISTRY_DEFAULT_YEAR = "2026"; // Year for reports that carry none (old registry).
+var REPORTS_FEED_URL = "https://script.google.com/macros/s/AKfycbwOZ7oukbxgUoSsUxDcqWqgu3BY-M9_k21Lnp_6v3heYenAlXlK9uh49Z0kOWeK0mH6/exec?view=reports";
 var REGISTRY_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQXBeWbYcy3WlJiNsBYqVdsXxQ83FJmlXoIZhEpic7LCddRngx69KJ5d42YXQnVZg_rZTiRBSAA5HM1/pub?gid=0&single=true&output=csv";
+var REPORT_LIST_KEY = "elewanaReportList_v1";
 
-// In-memory registry — loaded once from the Google Sheet on startup
-var REGISTRY = {}; // { propertyName: [{label, url}, ...] }
+// In-memory report list — loaded once on startup
+var REGISTRY = {}; // { propertyName: [{label, url, year}, ...] }
 var REGISTRY_LOADED = false;
+var REGISTRY_FAILED = false;
 var REGISTRY_CALLBACKS = [];
+
+// Plan rows use codes or venue names; the dashboard uses full property names.
+var VENUE_ALIASES = {
+  "elephant pepper camp mara":"EPC", "elsa kopje meru":"EKM", "sand river mara camp":"SRM",
+  "the manor ngorongoro":"TMN"
+};
+function propertyNameFor(venue){
+  var v=String(venue||'').trim().toLowerCase();
+  if(!v) return '';
+  if(v.indexOf('online')===0) return 'Online Virtual Session';
+  var code=(VENUE_ALIASES[v]||v).toLowerCase();
+  var hit=PROPERTIES.find(function(p){return p.code.toLowerCase()===code||p.name.toLowerCase()===v;});
+  return hit?hit.name:'';
+}
+// Accepts the published CSV link; repairs the "web page" version of the same link.
+function csvLink(url){
+  var u=String(url||'').trim();
+  if(!/^https:\/\/docs\.google\.com\/spreadsheets\//i.test(u)) return '';
+  if(/[?&]output=csv\b/i.test(u)) return u;
+  if(/\/d\/e\/[^\/]+\/pub(html)?([?#]|$)/i.test(u)){
+    u=u.replace(/#.*$/,'').replace(/\/pubhtml/i,'/pub').replace(/([?&])output=[^&]*&?/i,'$1').replace(/[?&]$/,'');
+    return u+(u.indexOf('?')<0?'?':'&')+'output=csv';
+  }
+  return '';
+}
+function reportDateLabel(iso){
+  var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso||'');
+  return m?Number(m[3])+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m[2])-1]+' '+m[1]:'';
+}
+function buildRegistry(reports){
+  var reg={};
+  reports.slice().sort(function(a,b){ // newest year first; 2027 sessions newest first
+    return String(b.year).localeCompare(String(a.year))||String(b.date||'').localeCompare(String(a.date||''));
+  }).forEach(function(r){
+    var url=csvLink(r.url);
+    if(!url){ console.warn('Report skipped, not a published CSV link:', r.sessionId||r.title); return; }
+    var prop=propertyNameFor(r.property)||propertyNameFor(r.participating);
+    if(!prop){ // a venue without its own tile: keep the report visible
+      prop=String(r.property||'').trim()||'Other Venue';
+      if(!PROPERTIES.some(function(p){return p.name===prop;})) PROPERTIES.push({name:prop,code:'OTHER',country:'Other'});
+    }
+    if(!reg[prop]) reg[prop]=[];
+    if(reg[prop].some(function(x){return x.url===url;})) return;
+    var when=reportDateLabel(r.date);
+    reg[prop].push({label:(r.title||'Training Report')+(when?' — '+when:''), url:url, year:String(r.year||REPORT_REGISTRY_DEFAULT_YEAR)});
+  });
+  return reg;
+}
 
 function loadRegistry(cb){
   if(REGISTRY_LOADED){ cb(); return; }
   REGISTRY_CALLBACKS.push(cb);
   if(REGISTRY_CALLBACKS.length > 1) return; // already fetching
-  // Safety timeout: if network unavailable (preview/offline), render home after 4s
-  var timedOut = false;
-  var timer = setTimeout(function(){
-    if(!REGISTRY_LOADED){
-      timedOut = true;
-      REGISTRY_LOADED = true;
-      var cbs2 = REGISTRY_CALLBACKS.slice();
-      REGISTRY_CALLBACKS = [];
-      cbs2.forEach(function(fn){ fn(); });
-    }
-  }, 4000);
-  fetchCSV(REGISTRY_URL, function(err, rows){
-    if(timedOut) return;
-    clearTimeout(timer);
-    if(err){
-      console.warn('Registry load failed:', err);
-    } else {
-      REGISTRY = {};
-      // Auto-detect columns: 2-col = (Property, URL), 3-col = (Property, Title, URL)
-      for(var i=0; i<rows.length; i++){
-        var r = rows[i];
-        var prop = (r[0]||'').trim();
-        var label, url;
-        if(r.length >= 3){
-          label = (r[1]||'').trim();
-          url   = (r[2]||'').trim();
-        } else {
-          label = (r[1]||'').trim();
-          url   = label; // only 2 cols — label IS the url
-          label = 'Training Report';
-        }
-        // Skip header row and empty rows
-        if(!prop || !url || prop.toLowerCase()==='property') continue;
-        if(!REGISTRY[prop]) REGISTRY[prop] = [];
-        REGISTRY[prop].push({label: label||'Training Report', url: url, year: REPORT_REGISTRY_DEFAULT_YEAR});
-      }
-    }
-    REGISTRY_LOADED = true;
-    var cbs = REGISTRY_CALLBACKS.slice();
-    REGISTRY_CALLBACKS = [];
+  var done=function(reports){
+    if(REGISTRY_LOADED) return;
+    REGISTRY_FAILED=!reports;
+    REGISTRY=reports?buildRegistry(reports):{};
+    REGISTRY_LOADED=true;
+    var cbs=REGISTRY_CALLBACKS.slice();
+    REGISTRY_CALLBACKS=[];
     cbs.forEach(function(fn){ fn(); });
-  });
+  };
+  var fallback=function(err){
+    console.warn('Report feed failed:', err);
+    try{
+      var saved=JSON.parse(localStorage.getItem(REPORT_LIST_KEY)||'null');
+      if(saved&&saved.length){ done(saved); return; }
+    }catch(e){}
+    fetchCSV(REGISTRY_URL, function(err2, rows){
+      if(err2){ console.warn('Registry load failed:', err2); done(null); return; }
+      done(rows.filter(function(r){return (r[0]||'').trim()&&/^https?:/i.test((r[2]||'').trim());})
+        .map(function(r){return {property:r[0].trim(),title:(r[1]||'').trim(),url:r[2].trim(),year:REPORT_REGISTRY_DEFAULT_YEAR};}));
+    });
+  };
+  // Camp connections can be slow: wait up to 25 seconds before falling back.
+  var ctl=window.AbortController?new AbortController():null;
+  var timer=setTimeout(function(){ if(ctl) ctl.abort(); },25000);
+  fetch(REPORTS_FEED_URL, ctl?{signal:ctl.signal,cache:'no-store'}:{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return r.json();
+  }).then(function(d){
+    clearTimeout(timer);
+    if(d.error||!d.reports||!d.reports.length) throw new Error(d.error||'No reports in feed');
+    return d.reports;
+  }).then(function(reports){
+    try{ localStorage.setItem(REPORT_LIST_KEY, JSON.stringify(reports)); }catch(e){}
+    done(reports);
+  },function(err){ clearTimeout(timer); fallback(err); });
 }
 
 function getReports(propName){
@@ -1408,7 +1454,7 @@ function allLoadedReports(){
     (REGISTRY[p.name]||[]).forEach(function(r, i){
       if(!seen[r.url]){
         seen[r.url] = true;
-        list.push({ property:p.name, code:p.code, label:r.label, url:r.url, idx:i });
+        list.push({ property:p.name, code:p.code, label:r.label, url:r.url, year:r.year, idx:i });
       }
     });
   });
@@ -1721,17 +1767,18 @@ function _renderHome(){
   var tz = PROPERTIES.filter(function(p){return p.country==="Tanzania";});
   var ke = PROPERTIES.filter(function(p){return p.country==="Kenya";});
   var vt = PROPERTIES.filter(function(p){return p.country==="Virtual";});
+  var ot = PROPERTIES.filter(function(p){return p.country==="Other";});
 
   // Count multi-property reports
   var multiReports = [];
   Object.keys(MULTI_PROP_CACHE).forEach(function(url){
     var allProps = MULTI_PROP_CACHE[url];
     // find label
-    var label = '';
+    var label = '', year = '';
     Object.keys(REGISTRY).forEach(function(p){
-      (REGISTRY[p]||[]).forEach(function(r){if(r.url===url) label=r.label;});
+      (REGISTRY[p]||[]).forEach(function(r){if(r.url===url){ label=r.label; year=r.year; }});
     });
-    multiReports.push({url:url, label:label, props:allProps});
+    multiReports.push({url:url, label:label, year:year, props:allProps});
   });
 
   var propCards = function(arr){
@@ -1767,6 +1814,7 @@ function _renderHome(){
         '<h1><span class="tr-text">Training Report</span> <span>Dashboard</span></h1>'+
         '<p>Select a property to view its specialised training reports, or open the Specialised Training Group Overview for a cross-property summary.</p>'+
       '</div>'+
+      (REGISTRY_FAILED?'<div class="err-box">The report list could not be loaded. Please check your connection and refresh the page.</div>':'')+
       multiSection+
       '<div class="section-label">Tanzania Properties</div>'+
       '<div class="prop-grid" style="margin-bottom:32px;">'+propCards(tz)+'</div>'+
@@ -1774,6 +1822,7 @@ function _renderHome(){
       '<div class="prop-grid" style="margin-bottom:32px;">'+propCards(ke)+'</div>'+
       '<div class="section-label">Online / Virtual Training Sessions</div>'+
       '<div class="prop-grid">'+propCards(vt)+'</div>'+
+      (ot.length?'<div class="section-label" style="margin-top:32px;">Other Venues</div><div class="prop-grid">'+propCards(ot)+'</div>':'')+
     '</div>';
 
   app.innerHTML = html;
@@ -1810,7 +1859,7 @@ function showMultiPropertyReports(multiReports){
   document.querySelectorAll("[data-multi-index]").forEach(function(el){
     el.addEventListener("click",function(){
       var item=multiReports[Number(el.getAttribute("data-multi-index"))];
-      loadAndShowReport(item.url,{label:item.label,url:item.url,propName:"Multi-Property Session",year:REPORT_REGISTRY_DEFAULT_YEAR});
+      loadAndShowReport(item.url,{label:item.label,url:item.url,propName:"Multi-Property Session",year:item.year||REPORT_REGISTRY_DEFAULT_YEAR});
     });
   });
 }
@@ -2471,8 +2520,8 @@ function renderGroup(loaded, allRpts){
       var url=el.getAttribute('data-url');
       var idx=parseInt(el.getAttribute('data-idx'),10);
       if(!prop) return;
-      var label=getReports(prop.name)[idx]&&getReports(prop.name)[idx].label||'';
-      loadAndShowReport(url,{label:label,url:url,propName:prop.name});
+      var rpt=getReports(prop.name)[idx]||{};
+      loadAndShowReport(url,{label:rpt.label||'',url:url,propName:prop.name,year:rpt.year||REPORT_REGISTRY_DEFAULT_YEAR});
     });
   });
 }
