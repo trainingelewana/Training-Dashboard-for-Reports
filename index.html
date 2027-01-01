@@ -1359,6 +1359,14 @@ html[data-theme="dark"]{--pie1:#338ced;--pie2:#e76624;--pie3:#00a888;--pie4:#d28
 @media (max-width:700px){.cmp-two{grid-template-columns:1fr;}}
 @media (max-width:900px){.cmp-pies{grid-template-columns:1fr 1fr;gap:12px 6px;}.cmp-pkey{grid-column:1/-1;}}
 @media (max-width:600px){.cmp-pie text{font-size:17px;}}
+@media (max-width:600px){ /* YTD page: no bars in the tables, so every column fits a phone */
+  .ytd-dept-row,.ytd-cat-row{gap:8px!important;}
+  .ytd-dept-row{grid-template-columns:minmax(0,1fr) 60px 34px 78px!important;}
+  .ytd-cat-row{grid-template-columns:minmax(0,1fr) 70px 40px!important;}
+  .ytd-dept-row>:nth-child(2),.ytd-cat-row>:nth-child(2){display:none;}
+  .ytd-two{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;}
+  .ytd-two>div{padding:14px 10px!important;min-width:0;}
+}
 @media (max-width:900px){.cmp-kpis{grid-template-columns:repeat(2,1fr);}.grp-pies{grid-template-columns:repeat(2,minmax(0,1fr))!important;}.grp-pies svg{max-width:100%;height:auto;}}
 @media (max-width:600px){.cmp-kpi{padding:12px;}.cmp-kpi .num{font-size:18px;}.cmp-kpi .pair{gap:12px;}.seg button{min-height:44px;}
   .prop-group-row,.acc-header{grid-template-columns:14px 1fr 62px 46px 38px 56px;gap:0 6px;padding:11px 8px;}
@@ -1637,26 +1645,44 @@ function parseCSV(text){
   return rows;
 }
 
+// Google sometimes refuses a published sheet for a moment while the sheet recalculates, so ask it up to
+// four times, 15 seconds each at most. The YTD sheet's last good copy is kept on this device as a fallback.
+var YTD_COPY_KEY="elewanaYtdCopy_v1", YTD_COPY_TIME=0;
 function fetchCSV(url, cb){
   if(CACHE[url]){ cb(null, CACHE[url]); return; }
-  var attempts = [
-    url,
-    "https://api.allorigins.win/raw?url="+encodeURIComponent(url),
-    "https://corsproxy.io/?url="+encodeURIComponent(url),
-    "https://api.codetabs.com/v1/proxy?quest="+encodeURIComponent(url)
-  ];
+  var waits=[700,2000,4000];
+  function failed(){
+    if(url===YTD_CSV_URL){
+      var kept=null;
+      try{ kept=JSON.parse(localStorage.getItem(YTD_COPY_KEY)||"null"); }catch(e){}
+      if(kept&&kept.text){ YTD_COPY_TIME=kept.time; cb(null, parseCSV(kept.text)); return; }
+    }
+    cb(new Error("Could not load"));
+  }
   var tryNext = function(i){
-    if(i>=attempts.length){ cb(new Error("Could not load")); return; }
-    fetch(attempts[i]).then(function(r){
+    var stop=window.AbortController?new AbortController():null, timer=stop&&setTimeout(function(){ stop.abort(); },15000);
+    fetch(url,stop?{signal:stop.signal}:{}).then(function(r){
       if(!r.ok) throw new Error("HTTP "+r.status);
       return r.text();
     }).then(function(text){
+      clearTimeout(timer);
       var data = parseCSV(text);
       CACHE[url] = data;
-      cb(null, data);
-    }).catch(function(){ tryNext(i+1); });
+      if(url===YTD_CSV_URL){
+        YTD_COPY_TIME=0;
+        try{ localStorage.setItem(YTD_COPY_KEY,JSON.stringify({time:Date.now(),text:text})); }catch(e){}
+      }
+      return data;
+    }).then(function(data){ cb(null, data); },function(){
+      clearTimeout(timer);
+      if(i>=waits.length) failed(); else setTimeout(function(){ tryNext(i+1); },waits[i]);
+    });
   };
   tryNext(0);
+}
+function ytdCopyNote(){
+  return YTD_COPY_TIME?'Google Sheets is not answering just now, so these are the hours this device last loaded, on '+
+    new Date(YTD_COPY_TIME).toLocaleString('en-GB',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+'.':'';
 }
 
 // ================================================================
@@ -2064,6 +2090,7 @@ function renderComparison(){
   if(!has27) note.push('<strong style="color:var(--cream);">There are no 2027 hours yet.</strong> They show here as soon as the property trackers start logging 2027.');
   note.push(same?'Both years count '+span+' only.':'2026 is the full year. 2027 is the year so far.');
   note.push('The hours are the total training hours in the Group Overview, for every team member and every type of training.');
+  if(CMP.live&&YTD_COPY_TIME) note.push(ytdCopyNote());
   if(!CMP.live) note.push('The Group Overview could not be reached just now, so only the saved 2026 hours are shown.');
   // The sheet has a few hours that are not under any department, so the department total is a little lower
   var gaps=CMP_YEARS.map(function(y,i){ var d=tot[i].hours-byKind('depts').reduce(function(a,r){ return a+r.v[i]; },0); return d>=1?hoursFmt(d)+' in '+y:''; }).filter(Boolean);
@@ -3186,11 +3213,11 @@ function showYTD(){
   wireTopbar();
 
   if(!YTD_CSV_URL){ renderYTDNoCsv(); return; }
-  if(YTD_DATA_CACHE){ renderYTDHome(YTD_DATA_CACHE); return; }
+  if(YTD_DATA_CACHE&&!YTD_COPY_TIME){ renderYTDHome(YTD_DATA_CACHE); return; } // an old copy: ask Google again
 
   fetchCSV(YTD_CSV_URL, function(err, rows){
     if(err||!rows||rows.length===0){
-      renderYTDError('All connection routes failed. Click "Run Diagnostic" to see which routes are available from your browser.');
+      if(STATE.view==='ytd') renderYTDError('Google Sheets did not answer after four tries. Please wait a minute and try again.');
       return;
     }
     YTD_DATA_CACHE = parseGroupOverviewCSV(rows);
@@ -3200,7 +3227,7 @@ function showYTD(){
       renderYTDError('CSV loaded but no property data found. Check column A in your sheet contains property codes (ACL, TTT, KLZ etc.).');
       return;
     }
-    renderYTDHome(YTD_DATA_CACHE);
+    if(STATE.view==='ytd') renderYTDHome(YTD_DATA_CACHE);
   });
 }
 
@@ -3211,13 +3238,12 @@ function renderYTDError(msg){
     '<div style="background:rgba(181,86,43,0.1);border:1px solid rgba(181,86,43,0.3);border-radius:8px;padding:28px;max-width:640px;margin:0 auto;">'+
     '<div style="font-size:22px;font-family:Cormorant Garamond,serif;color:var(--cream);margin-bottom:10px;">⚠️ YTD data could not be loaded</div>'+
     '<div style="font-size:13px;color:var(--mist);margin-bottom:20px;">'+esc(msg)+'</div>'+
-    '<button class="btn btn-gold" onclick="runYTDDiagnostic()" style="margin-bottom:16px;">Run Connection Diagnostic</button>'+
-    '<div id="ytd-diag-out" style="background:rgba(0,0,0,0.2);border-radius:6px;padding:14px;font-size:12px;font-family:monospace;color:var(--mist);min-height:40px;text-align:left;line-height:1.8;"></div>'+
+    '<button class="btn btn-gold" id="btnYtdRetry" style="margin:0 10px 16px 0;">Try again</button>'+
     '<div style="margin-top:16px;font-size:12px;color:var(--mist);">'+
-    'If all routes show ✗ Failed, the CORS proxies cannot reach your Google Sheet. '+
-    'Try opening <a href="'+YTD_CSV_URL+'" target="_blank" style="color:var(--gold);">this link</a> in your browser to confirm the sheet is publicly published.</div>'+
+    'If it keeps happening, open <a href="'+YTD_CSV_URL+'" target="_blank" style="color:var(--gold);">this link</a> in your browser to check that the sheet still opens.</div>'+
     '</div></div>';
   wireTopbar();
+  document.getElementById('btnYtdRetry').addEventListener('click',showYTD);
 }
 
 function renderYTDNoCsv(){
@@ -3442,7 +3468,7 @@ function renderYTDHome(props){
     // ── KE vs TZ SPLIT ────────────────────────────────────────────────
     '<div class="rpt-section">'+
       '<div class="rpt-section-title">Kenya vs Tanzania — Side by Side</div>'+
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:12px;">'+
+      '<div class="ytd-two" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:12px;">'+
 
         // KE
         '<div style="background:var(--navy-card);border:1px solid var(--line);border-left:4px solid var(--good);border-radius:8px;padding:16px;">'+
@@ -3526,14 +3552,14 @@ function renderYTDHome(props){
         catArr.map(function(c){
           var f=maxCat>0?c.hrs/maxCat:0;
           var pct=totalCatHrs>0?Math.round(c.hrs/totalCatHrs*100):0;
-          return '<div style="display:grid;grid-template-columns:200px 1fr 80px 50px;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--cream-dim);">'+
+          return '<div class="ytd-cat-row" style="display:grid;grid-template-columns:200px 1fr 80px 50px;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--cream-dim);">'+
             '<div style="font-size:13px;color:var(--cream);">'+esc(c.cat)+'</div>'+
             '<div class="bar-track"><div class="bar-fill" style="width:'+(f*100)+'%;background:var(--gold);"></div></div>'+
             '<div style="text-align:right;font-size:13px;font-weight:700;color:var(--gold);">'+Math.round(c.hrs)+'h</div>'+
             '<div style="text-align:right;font-size:11px;color:var(--mist);">'+pct+'%</div>'+
           '</div>';
         }).join('')+
-        '<div style="display:grid;grid-template-columns:200px 1fr 80px 50px;gap:12px;padding:8px 0;border-top:1px solid var(--gold);margin-top:4px;">'+
+        '<div class="ytd-cat-row" style="display:grid;grid-template-columns:200px 1fr 80px 50px;gap:12px;padding:8px 0;border-top:1px solid var(--gold);margin-top:4px;">'+
           '<div style="font-size:13px;font-weight:700;color:var(--cream);">Total</div><div></div>'+
           '<div style="text-align:right;font-size:13px;font-weight:700;color:var(--gold-light);">'+Math.round(totalCatHrs)+'h</div>'+
           '<div style="text-align:right;font-size:11px;color:var(--mist);">100%</div>'+
@@ -3547,7 +3573,7 @@ function renderYTDHome(props){
         (zeroDepts.length?
           '<div style="font-size:12px;color:var(--mist);margin-bottom:10px;padding:8px 12px;background:var(--cream-dim);border-radius:6px;">'+
             'No hours logged: <strong style="color:var(--cream);">'+zeroDepts.join(', ')+'</strong></div>' : '')+
-        '<div style="display:grid;grid-template-columns:150px 1fr 80px 50px 90px;gap:12px;padding:0 0 6px 0;">'+
+        '<div class="ytd-dept-row" style="display:grid;grid-template-columns:150px 1fr 80px 50px 90px;gap:12px;padding:0 0 6px 0;">'+
           '<div></div><div></div><div></div><div></div>'+
           '<div style="text-align:right;font-size:10px;letter-spacing:0.05em;text-transform:uppercase;color:var(--mist);">Hrs/Member</div>'+
         '</div>'+
@@ -3555,7 +3581,7 @@ function renderYTDHome(props){
           var f=maxDeptHrs>0?d.hrs/maxDeptHrs:0;
           var pct=totalDeptHrs>0?Math.round(d.hrs/totalDeptHrs*100):0;
           var avgTxt=d.avgPerMember!=null?d.avgPerMember.toFixed(1)+'h':'—';
-          return '<div style="display:grid;grid-template-columns:150px 1fr 80px 50px 90px;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--cream-dim);">'+
+          return '<div class="ytd-dept-row" style="display:grid;grid-template-columns:150px 1fr 80px 50px 90px;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--cream-dim);">'+
             '<div style="font-size:13px;color:var(--cream);">'+esc(d.dept)+'</div>'+
             '<div class="bar-track"><div class="bar-fill" style="width:'+(f*100)+'%;background:var(--good);"></div></div>'+
             '<div style="text-align:right;font-size:13px;font-weight:700;color:var(--gold);">'+Math.round(d.hrs)+'h</div>'+
@@ -3563,7 +3589,7 @@ function renderYTDHome(props){
             '<div style="text-align:right;font-size:12px;color:var(--mist);">'+avgTxt+(d.headcount?' <span style="opacity:0.6;">('+d.headcount+')</span>':'')+'</div>'+
           '</div>';
         }).join('')+
-        '<div style="display:grid;grid-template-columns:150px 1fr 80px 50px 90px;gap:12px;padding:8px 0;border-top:1px solid var(--gold);margin-top:4px;">'+
+        '<div class="ytd-dept-row" style="display:grid;grid-template-columns:150px 1fr 80px 50px 90px;gap:12px;padding:8px 0;border-top:1px solid var(--gold);margin-top:4px;">'+
           '<div style="font-size:13px;font-weight:700;color:var(--cream);">Total</div><div></div>'+
           '<div style="text-align:right;font-size:13px;font-weight:700;color:var(--gold-light);">'+Math.round(totalDeptHrs)+'h</div>'+
           '<div style="text-align:right;font-size:11px;color:var(--mist);">100%</div>'+
@@ -3621,6 +3647,8 @@ function renderYTDHome(props){
     '</div>'+
     '</div>';
   app.innerHTML = html;
+  if(YTD_COPY_TIME){ var wrap=app.querySelector('.section-wrap');
+    if(wrap) wrap.insertAdjacentHTML('afterbegin','<p class="cmp-note"><strong style="color:var(--cream);">'+ytdCopyNote()+'</strong></p>'); }
   wireTopbar();
   document.querySelectorAll('.ytd-pcard').forEach(function(card){
     card.addEventListener('click', function(){
