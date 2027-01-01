@@ -1310,9 +1310,6 @@ body {
   .brand{min-width:0;flex-shrink:1;}
 }
 /* ===== ANNUAL COMPARISON ===== */
-.cmp-legend{display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--cream);}
-.cmp-key{display:inline-flex;align-items:center;gap:7px;font-weight:600;}
-.cmp-key i{width:12px;height:12px;border-radius:3px;display:inline-block;}
 .cmp-bar{display:flex;gap:12px 24px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:18px;}
 .seg{display:inline-flex;flex-wrap:wrap;gap:6px;}
 .seg button{min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--navy-card);color:var(--cream);font:600 13px 'DM Sans','Helvetica Neue',sans-serif;cursor:pointer;}
@@ -1326,24 +1323,10 @@ body {
 .cmp-kpi .yr i{width:10px;height:10px;border-radius:3px;}
 .cmp-kpi .num{white-space:nowrap;font-size:26px;font-weight:600;color:var(--cream);line-height:1.15;}
 .cmp-kpi .chg{font-size:12px;color:var(--mist);margin-top:8px;}
-.cmp-row{display:grid;grid-template-columns:230px 1fr;gap:14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--cream-dim);}
-.cmp-row .nm{font-size:13px;color:var(--cream);line-height:1.35;}
-.cmp-line{display:flex;align-items:center;gap:8px;height:18px;}
-.cmp-line+.cmp-line{margin-top:2px;}
-.cmp-line .b{flex:0 0 auto;height:14px;border-radius:0 4px 4px 0;min-width:2px;}
-.cmp-line .v{font-size:12px;color:var(--cream);white-space:nowrap;}
-.cmp-line .v.none{color:var(--mist);}
-.cmp-plot{padding-right:74px;}
-.cmp-tbl{margin-top:12px;font-size:13px;color:var(--mist);}
-.cmp-tbl summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weight:600;color:var(--cream);}
-.cmp-scroll{overflow-x:auto;}
-.cmp-tbl table{border-collapse:collapse;width:100%;min-width:320px;}
-.cmp-tbl th,.cmp-tbl td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;color:var(--cream);font-variant-numeric:tabular-nums;}
-.cmp-tbl th:first-child,.cmp-tbl td:first-child{text-align:left;}
 .cmp-tip{position:fixed;z-index:300;pointer-events:none;background:#1C1F1F;color:#F7F6F3;border:1px solid rgba(213,204,187,0.35);border-radius:6px;padding:8px 11px;font-size:12px;line-height:1.5;max-width:260px;display:none;}
 :root{--pie1:#257de0;--pie2:#f47230;--pie3:#00b894;--pie4:#f2a600;--pie5:#ee7fac;--pie6:#008a17;--pie0:#63676a;}
 html[data-theme="dark"]{--pie1:#338ced;--pie2:#e76624;--pie3:#00a888;--pie4:#d28e05;--pie5:#e24d8b;--pie6:#0aac23;--pie0:#c3c7c4;}
-.cmp-pies{display:grid;grid-template-columns:1fr 1fr minmax(300px,1.1fr);gap:20px;align-items:center;padding:8px 0;}
+.cmp-pies{display:grid;grid-template-columns:1fr 1fr minmax(300px,1.1fr);gap:20px;align-items:start;padding:8px 0;}
 .cmp-pie{margin:0;text-align:center;min-width:0;}
 .cmp-pie figcaption{font-size:16px;font-weight:600;color:var(--cream);margin-bottom:4px;}
 .cmp-pie svg{width:100%;max-width:300px;height:auto;display:block;margin:0 auto;}
@@ -1360,7 +1343,7 @@ html[data-theme="dark"]{--pie1:#338ced;--pie2:#e76624;--pie3:#00a888;--pie4:#d28
 @media (max-width:900px){.cmp-pies{grid-template-columns:1fr 1fr;gap:12px 6px;}.cmp-pkey{grid-column:1/-1;}}
 @media (max-width:600px){.cmp-pie text{font-size:17px;}}
 @media (max-width:900px){.cmp-kpis{grid-template-columns:repeat(2,1fr);}.grp-pies{grid-template-columns:repeat(2,minmax(0,1fr))!important;}.grp-pies svg{max-width:100%;height:auto;}}
-@media (max-width:600px){.cmp-row{grid-template-columns:1fr;gap:5px;}.cmp-kpi{padding:12px;}.cmp-kpi .num{font-size:18px;}.cmp-kpi .pair{gap:12px;}.seg button{min-height:44px;}
+@media (max-width:600px){.cmp-kpi{padding:12px;}.cmp-kpi .num{font-size:18px;}.cmp-kpi .pair{gap:12px;}.seg button{min-height:44px;}
   .prop-group-row,.acc-header{grid-template-columns:14px 1fr 62px 46px 38px 56px;gap:0 6px;padding:11px 8px;}
   .prop-group-row>div:last-child,.acc-header>div:last-child{display:none;}
   .acc-header{font-size:9px;letter-spacing:0.04em;}
@@ -1882,7 +1865,7 @@ function showCalendar(){
 // ================================================================
 // ANNUAL COMPARISON — 2026 against 2027, from the same training reports
 // ================================================================
-var CMP={ data:null, period:"year", metric:"reports", view:"pie" };
+var CMP={ data:null, period:"year", metric:"reports" };
 var CMP_YEARS=["2026","2027"];
 var CMP_METRICS={
   reports:{name:"Training reports",fmt:function(v){return String(v);}},
@@ -1925,21 +1908,10 @@ function cmpChange(key,a,b){
   return CMP_METRICS[key].fmt(Math.abs(diff))+(diff>0?" more":" fewer")+" than 2026 ("+(diff>0?"+":"−")+Math.round(Math.abs(diff)/a*100)+"%)";
 }
 // rows: [{name, v:[2026 value, 2027 value]}]. Null means no figure.
-function cmpChart(rows,fmt,fixedMax){
-  var max=fixedMax||0;
-  if(!fixedMax) rows.forEach(function(r){ r.v.forEach(function(v){ if(v>max) max=v; }); });
-  return '<div>'+rows.map(function(r){
-    return '<div class="cmp-row" tabindex="0" data-tip="'+esc('<strong>'+esc(r.name)+'</strong><br>2026: '+(r.v[0]==null?'no figure':fmt(r.v[0]))+'<br>2027: '+(r.v[1]==null?'no figure':fmt(r.v[1])))+'">'+
-      '<div class="nm">'+esc(r.name)+'</div><div class="cmp-plot">'+
-      r.v.map(function(v,i){
-        var w=v&&max?Math.max(0.6,v/max*100):0;
-        return '<div class="cmp-line">'+(w?'<div class="b" style="width:'+w.toFixed(2)+'%;background:var(--y'+CMP_YEARS[i]+')"></div>':'')+
-          '<span class="v'+(w?'':' none')+'">'+(v==null?'no figure':fmt(v))+(w?'':' in '+CMP_YEARS[i])+'</span></div>';
-      }).join('')+'</div></div>';
-  }).join('')+'</div>'+
-  '<details class="cmp-tbl"><summary>Show as a table</summary><div class="cmp-scroll"><table><thead><tr><th>Name</th><th>2026</th><th>2027</th></tr></thead><tbody>'+
-    rows.map(function(r){ return '<tr><td>'+esc(r.name)+'</td>'+r.v.map(function(v){ return '<td>'+(v==null?'–':fmt(v))+'</td>'; }).join('')+'</tr>'; }).join('')+
-  '</tbody></table></div></details>';
+// colours: one per row for a pie's key, or none for a plain table (averages are not shares of a total).
+function cmpFigures(rows,fmt,colours){
+  return '<div class="cmp-pkey"><table><thead><tr><th>'+(colours?'Colour and name':'Name')+'</th><th>2026</th><th>2027</th></tr></thead><tbody>'+rows.map(function(r,i){
+    return '<tr><td>'+(colours?'<i style="background:'+colours[i]+'"></i>':'')+esc(r.name)+'</td>'+r.v.map(function(v){ return '<td>'+(v?fmt(v):'–')+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div>';
 }
 // Two pies, one per year: the five biggest names keep the same colour in both, the rest share one grey slice.
 function cmpPies(rows,fmt){
@@ -1962,10 +1934,7 @@ function cmpPies(rows,fmt){
     return '<figure class="cmp-pie"><figcaption>'+y+'</figcaption><svg viewBox="-150 -122 300 244">'+out+lab+'</svg><div class="cmp-total">Total '+fmt(sums[i])+'</div></figure>';
   }
   return '<div class="cmp-pies">'+pie(0)+pie(1)+
-    '<div class="cmp-pkey"><table><thead><tr><th>Colour and name</th><th>2026</th><th>2027</th></tr></thead><tbody>'+top.map(function(r){
-      return '<tr><td><i style="background:'+r.c+'"></i>'+esc(r.name)+'</td>'+r.v.map(function(v){ return '<td>'+(v?fmt(v):'–')+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div></div>'+
-    (rest.length?'<details class="cmp-tbl"><summary>Show every name</summary><div class="cmp-scroll"><table><thead><tr><th>Name</th><th>2026</th><th>2027</th></tr></thead><tbody>'+
-      rows.map(function(r){ return '<tr><td>'+esc(r.name)+'</td>'+r.v.map(function(v){ return '<td>'+(v?fmt(v):'–')+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div></details>':'');
+    cmpFigures(rows,fmt,rows.map(function(r,i){ return rest.length&&i>=5?'var(--pie0)':'var(--pie'+(i+1)+')'; }))+'</div>';
 }
 function showComparison(){
   history.replaceState(null,"","#comparison");
@@ -2005,8 +1974,8 @@ function renderComparison(){
     return Object.keys(names).map(function(n){ return {name:n,v:names[n].map(function(l){ return val(l,key); })}; })
       .sort(function(a,b){ return Math.max(b.v[0]||0,b.v[1]||0)-Math.max(a.v[0]||0,a.v[1]||0)||(a.name<b.name?-1:1); });
   }
-  var m=CMP_METRICS[CMP.metric], satMax=CMP.metric==="sat"?1:0, pies=CMP.view==="pie"&&!satMax;
-  function draw(rows){ return pies?cmpPies(rows,m.fmt):cmpChart(rows,m.fmt,satMax); }
+  var m=CMP_METRICS[CMP.metric], sat=CMP.metric==="sat";
+  function draw(rows){ return sat?cmpFigures(rows,m.fmt):cmpPies(rows,m.fmt); }
   var q={};
   by.forEach(function(list,i){ list.forEach(function(x){ x.rep.questions.forEach(function(k){
     if(!(k.score>0)) return;
@@ -2014,7 +1983,6 @@ function renderComparison(){
   }); }); });
   var qRows=Object.keys(q).sort(function(a,b){ return parseInt(a.slice(1),10)-parseInt(b.slice(1),10); }).map(function(k){
     return {name:k+" — "+q[k].label,v:[0,1].map(function(i){ return q[k].n[i]?q[k].s[i]/q[k].n[i]:null; })}; });
-  var legend='<div class="cmp-legend">'+CMP_YEARS.map(function(y){ return '<span class="cmp-key"><i style="background:var(--y'+y+')"></i>'+y+'</span>'; }).join('')+'</div>';
   function seg(attr,opts,cur){ return '<div class="seg" role="group">'+opts.map(function(o){ return '<button type="button" data-'+attr+'="'+o[0]+'" aria-pressed="'+(o[0]===cur)+'">'+o[1]+'</button>'; }).join('')+'</div>'; }
   var noteParts=[];
   if(!by[1].length) noteParts.push('<strong style="color:var(--cream);">There are no 2027 reports'+(same?' for '+span:'')+' yet.</strong> They show here as soon as their CSV links are in column X of the 2027 Group Training Plan.');
@@ -2027,7 +1995,7 @@ function renderComparison(){
     '<div class="group-banner"><div><h2>Annual Comparison: 2026 and 2027</h2>'+
       '<div class="gb-meta">Specialised training reports: '+by[0].length+' in 2026, '+by[1].length+' in 2027</div></div></div>'+
     '<div class="section-wrap">'+
-      '<div class="cmp-bar">'+seg('period',[['year','Full year'],['same','Same months ('+span+')']],CMP.period)+legend+'</div>'+
+      '<div class="cmp-bar">'+seg('period',[['year','Full year'],['same','Same months ('+span+')']],CMP.period)+'</div>'+
       '<p class="cmp-note">'+noteParts.join(' ')+'</p>'+
       '<div class="cmp-kpis">'+['reports','pax','sat','session','indiv','props'].map(function(k){
         var f=CMP_METRICS[k].fmt;
@@ -2037,22 +2005,20 @@ function renderComparison(){
       }).join('')+'</div>'+
       (use.length?
       '<div class="rpt-section"><div class="rpt-section-title">By property and by category</div>'+
-        '<div class="cmp-bar">'+seg('view',[['pie','Pie charts'],['bar','Bars']],CMP.view)+(pies?'':legend)+'</div>'+(CMP.view==='pie'&&!pies?'<p class="cmp-note">Satisfaction is an average, not a share of a total, so it is always shown as bars.</p>':'')+
-        '<div class="cmp-bar">'+seg('metric',['reports','pax','sat','session','indiv'].map(function(k){ return [k,CMP_METRICS[k].name]; }),CMP.metric)+'</div>'+
+        '<div class="cmp-bar">'+seg('metric',['reports','pax','sat','session','indiv'].map(function(k){ return [k,CMP_METRICS[k].name]; }),CMP.metric)+'</div>'+(sat?'<p class="cmp-note">Satisfaction is an average, not a share of a total, so it shows as figures and not as a pie chart.</p>':'')+
         '<h3 style="font-size:15px;color:var(--cream);margin:6px 0;">'+m.name+' by property</h3>'+draw(grouped(nameProp,CMP.metric))+
         '<h3 style="font-size:15px;color:var(--cream);margin:28px 0 6px;">'+m.name+' by training category</h3>'+draw(grouped(nameCat,CMP.metric))+
       '</div>'+
-      (qRows.length?'<div class="rpt-section"><div class="rpt-section-title">Feedback scores by question</div>'+legend+'<div style="height:8px"></div>'+cmpChart(qRows,CMP_METRICS.sat.fmt,1)+'</div>':'')
+      (qRows.length?'<div class="rpt-section"><div class="rpt-section-title">Feedback scores by question</div>'+cmpFigures(qRows,CMP_METRICS.sat.fmt)+'</div>':'')
       :'<div class="empty-state"><p>There are no reports for these months in either year.</p></div>')+
     '</div><div class="cmp-tip" id="cmpTip" role="status"></div>';
   wireTopbar();
   function keepPlace(){ var y=window.scrollY; renderComparison(); window.scrollTo(0,y); }
   app.querySelectorAll('[data-period]').forEach(function(b){ b.addEventListener('click',function(){ CMP.period=b.getAttribute('data-period'); keepPlace(); }); });
   app.querySelectorAll('[data-metric]').forEach(function(b){ b.addEventListener('click',function(){ CMP.metric=b.getAttribute('data-metric'); keepPlace(); }); });
-  app.querySelectorAll('[data-view]').forEach(function(b){ b.addEventListener('click',function(){ CMP.view=b.getAttribute('data-view'); keepPlace(); }); });
   var tip=document.getElementById('cmpTip');
   function place(x,y){ tip.style.left=Math.max(8,Math.min(x+14,window.innerWidth-tip.offsetWidth-8))+'px'; tip.style.top=Math.max(8,Math.min(y+14,window.innerHeight-tip.offsetHeight-8))+'px'; }
-  app.querySelectorAll('.cmp-row,.cmp-slice').forEach(function(r){
+  app.querySelectorAll('.cmp-slice').forEach(function(r){
     function show(x,y){ tip.innerHTML=r.getAttribute('data-tip'); tip.style.display='block'; place(x,y); }
     r.addEventListener('mousemove',function(e){ show(e.clientX,e.clientY); });
     r.addEventListener('mouseleave',function(){ tip.style.display='none'; });
