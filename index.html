@@ -1341,6 +1341,24 @@ body {
 .cmp-tbl th,.cmp-tbl td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;color:var(--cream);font-variant-numeric:tabular-nums;}
 .cmp-tbl th:first-child,.cmp-tbl td:first-child{text-align:left;}
 .cmp-tip{position:fixed;z-index:300;pointer-events:none;background:#1C1F1F;color:#F7F6F3;border:1px solid rgba(213,204,187,0.35);border-radius:6px;padding:8px 11px;font-size:12px;line-height:1.5;max-width:260px;display:none;}
+:root{--pie1:#257de0;--pie2:#f47230;--pie3:#00b894;--pie4:#f2a600;--pie5:#ee7fac;--pie6:#008a17;--pie0:#63676a;}
+html[data-theme="dark"]{--pie1:#338ced;--pie2:#e76624;--pie3:#00a888;--pie4:#d28e05;--pie5:#e24d8b;--pie6:#0aac23;--pie0:#c3c7c4;}
+.cmp-pies{display:grid;grid-template-columns:1fr 1fr minmax(300px,1.1fr);gap:20px;align-items:center;padding:8px 0;}
+.cmp-pie{margin:0;text-align:center;min-width:0;}
+.cmp-pie figcaption{font-size:16px;font-weight:600;color:var(--cream);margin-bottom:4px;}
+.cmp-pie svg{width:100%;max-width:300px;height:auto;display:block;margin:0 auto;}
+.cmp-pie text{font-size:12px;font-weight:600;fill:var(--cream);}
+.cmp-slice{stroke:var(--navy);stroke-width:2;stroke-linejoin:round;outline:none;}
+.cmp-slice:hover,.cmp-slice:focus-visible{opacity:.8;}
+.cmp-total{font-size:13px;color:var(--mist);margin-top:4px;}
+.cmp-nopie{width:min(200px,90%);aspect-ratio:1;margin:22px auto;border:2px dashed var(--line);border-radius:50%;display:flex;align-items:center;justify-content:center;padding:16px;font-size:13px;color:var(--mist);}
+.cmp-pkey table{border-collapse:collapse;width:100%;font-size:13px;}
+.cmp-pkey th,.cmp-pkey td{padding:8px 6px;border-bottom:1px solid var(--cream-dim);text-align:right;color:var(--cream);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.cmp-pkey th{font-size:12px;color:var(--mist);font-weight:600;}
+.cmp-pkey th:first-child,.cmp-pkey td:first-child{text-align:left;white-space:normal;}
+.cmp-pkey i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px;}
+@media (max-width:900px){.cmp-pies{grid-template-columns:1fr 1fr;gap:12px 6px;}.cmp-pkey{grid-column:1/-1;}}
+@media (max-width:600px){.cmp-pie text{font-size:17px;}}
 @media (max-width:900px){.cmp-kpis{grid-template-columns:repeat(2,1fr);}.grp-pies{grid-template-columns:repeat(2,minmax(0,1fr))!important;}.grp-pies svg{max-width:100%;height:auto;}}
 @media (max-width:600px){.cmp-row{grid-template-columns:1fr;gap:5px;}.cmp-kpi{padding:12px;}.cmp-kpi .num{font-size:18px;}.cmp-kpi .pair{gap:12px;}.seg button{min-height:44px;}
   .prop-group-row,.acc-header{grid-template-columns:14px 1fr 62px 46px 38px 56px;gap:0 6px;padding:11px 8px;}
@@ -1864,7 +1882,7 @@ function showCalendar(){
 // ================================================================
 // ANNUAL COMPARISON — 2026 against 2027, from the same training reports
 // ================================================================
-var CMP={ data:null, period:"year", metric:"reports" };
+var CMP={ data:null, period:"year", metric:"reports", view:"pie" };
 var CMP_YEARS=["2026","2027"];
 var CMP_METRICS={
   reports:{name:"Training reports",fmt:function(v){return String(v);}},
@@ -1923,6 +1941,32 @@ function cmpChart(rows,fmt,fixedMax){
     rows.map(function(r){ return '<tr><td>'+esc(r.name)+'</td>'+r.v.map(function(v){ return '<td>'+(v==null?'–':fmt(v))+'</td>'; }).join('')+'</tr>'; }).join('')+
   '</tbody></table></div></details>';
 }
+// Two pies, one per year: the five biggest names keep the same colour in both, the rest share one grey slice.
+function cmpPies(rows,fmt){
+  var top=rows.length>6?rows.slice(0,5):rows.slice(), rest=rows.slice(top.length);
+  top=top.map(function(r,i){ return {name:r.name,v:r.v,c:'var(--pie'+(i+1)+')'}; });
+  if(rest.length) top.push({name:'All others ('+rest.length+')',c:'var(--pie0)',v:[0,1].map(function(i){ return rest.reduce(function(a,r){ return a+(r.v[i]||0); },0); })});
+  var sums=[0,1].map(function(i){ return rows.reduce(function(a,r){ return a+(r.v[i]||0); },0); });
+  function share(v,i){ var n=v/sums[i]*100; return n>0&&n<1?'under 1%':Math.round(n)+'%'; }
+  function pie(i){
+    var y=CMP_YEARS[i], R=100, a=0, out='', lab='';
+    if(!sums[i]) return '<figure class="cmp-pie"><figcaption>'+y+'</figcaption><div class="cmp-nopie">Nothing for '+y+' yet</div></figure>';
+    top.forEach(function(r){
+      var v=r.v[i]||0; if(!v) return;
+      var f=v/sums[i], b=a+f*2*Math.PI, mid=(a+b)/2, pt=function(t,d){ return (d*Math.sin(t)).toFixed(2)+' '+(-d*Math.cos(t)).toFixed(2); };
+      var at=' class="cmp-slice" tabindex="0" role="img" aria-label="'+esc(r.name+', '+y+': '+fmt(v)+', '+share(v,i))+'" style="fill:'+r.c+'" data-tip="'+esc('<strong>'+esc(r.name)+'</strong><br>'+y+': '+fmt(v)+' ('+share(v,i)+')')+'"';
+      out+=f>0.9999?'<circle r="'+R+'"'+at+'/>':'<path d="M0 0L'+pt(a,R)+'A'+R+' '+R+' 0 '+(f>0.5?1:0)+' 1 '+pt(b,R)+'Z"'+at+'/>';
+      if(f>=0.05){ var xy=pt(mid,R+9).split(' '), sd=Math.sin(mid); lab+='<text x="'+xy[0]+'" y="'+xy[1]+'" dy="'+(4-5*Math.cos(mid)).toFixed(1)+'" text-anchor="'+(sd>0.25?'start':sd<-0.25?'end':'middle')+'">'+share(v,i)+'</text>'; }
+      a=b;
+    });
+    return '<figure class="cmp-pie"><figcaption>'+y+'</figcaption><svg viewBox="-150 -122 300 244">'+out+lab+'</svg><div class="cmp-total">Total '+fmt(sums[i])+'</div></figure>';
+  }
+  return '<div class="cmp-pies">'+pie(0)+pie(1)+
+    '<div class="cmp-pkey"><table><thead><tr><th>Colour and name</th><th>2026</th><th>2027</th></tr></thead><tbody>'+top.map(function(r){
+      return '<tr><td><i style="background:'+r.c+'"></i>'+esc(r.name)+'</td>'+r.v.map(function(v){ return '<td>'+(v?fmt(v):'–')+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div></div>'+
+    (rest.length?'<details class="cmp-tbl"><summary>Show every name</summary><div class="cmp-scroll"><table><thead><tr><th>Name</th><th>2026</th><th>2027</th></tr></thead><tbody>'+
+      rows.map(function(r){ return '<tr><td>'+esc(r.name)+'</td>'+r.v.map(function(v){ return '<td>'+(v?fmt(v):'–')+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div></details>':'');
+}
 function showComparison(){
   history.replaceState(null,"","#comparison");
   STATE.view="comparison";
@@ -1961,7 +2005,8 @@ function renderComparison(){
     return Object.keys(names).map(function(n){ return {name:n,v:names[n].map(function(l){ return val(l,key); })}; })
       .sort(function(a,b){ return Math.max(b.v[0]||0,b.v[1]||0)-Math.max(a.v[0]||0,a.v[1]||0)||(a.name<b.name?-1:1); });
   }
-  var m=CMP_METRICS[CMP.metric], satMax=CMP.metric==="sat"?1:0;
+  var m=CMP_METRICS[CMP.metric], satMax=CMP.metric==="sat"?1:0, pies=CMP.view==="pie"&&!satMax;
+  function draw(rows){ return pies?cmpPies(rows,m.fmt):cmpChart(rows,m.fmt,satMax); }
   var q={};
   by.forEach(function(list,i){ list.forEach(function(x){ x.rep.questions.forEach(function(k){
     if(!(k.score>0)) return;
@@ -1992,9 +2037,10 @@ function renderComparison(){
       }).join('')+'</div>'+
       (use.length?
       '<div class="rpt-section"><div class="rpt-section-title">By property and by category</div>'+
-        '<div class="cmp-bar">'+seg('metric',['reports','pax','sat','session','indiv'].map(function(k){ return [k,CMP_METRICS[k].name]; }),CMP.metric)+legend+'</div>'+
-        '<h3 style="font-size:15px;color:var(--cream);margin:6px 0;">'+m.name+' by property</h3>'+cmpChart(grouped(nameProp,CMP.metric),m.fmt,satMax)+
-        '<h3 style="font-size:15px;color:var(--cream);margin:28px 0 6px;">'+m.name+' by training category</h3>'+cmpChart(grouped(nameCat,CMP.metric),m.fmt,satMax)+
+        '<div class="cmp-bar">'+seg('view',[['pie','Pie charts'],['bar','Bars']],CMP.view)+(pies?'':legend)+'</div>'+(CMP.view==='pie'&&!pies?'<p class="cmp-note">Satisfaction is an average, not a share of a total, so it is always shown as bars.</p>':'')+
+        '<div class="cmp-bar">'+seg('metric',['reports','pax','sat','session','indiv'].map(function(k){ return [k,CMP_METRICS[k].name]; }),CMP.metric)+'</div>'+
+        '<h3 style="font-size:15px;color:var(--cream);margin:6px 0;">'+m.name+' by property</h3>'+draw(grouped(nameProp,CMP.metric))+
+        '<h3 style="font-size:15px;color:var(--cream);margin:28px 0 6px;">'+m.name+' by training category</h3>'+draw(grouped(nameCat,CMP.metric))+
       '</div>'+
       (qRows.length?'<div class="rpt-section"><div class="rpt-section-title">Feedback scores by question</div>'+legend+'<div style="height:8px"></div>'+cmpChart(qRows,CMP_METRICS.sat.fmt,1)+'</div>':'')
       :'<div class="empty-state"><p>There are no reports for these months in either year.</p></div>')+
@@ -2003,13 +2049,14 @@ function renderComparison(){
   function keepPlace(){ var y=window.scrollY; renderComparison(); window.scrollTo(0,y); }
   app.querySelectorAll('[data-period]').forEach(function(b){ b.addEventListener('click',function(){ CMP.period=b.getAttribute('data-period'); keepPlace(); }); });
   app.querySelectorAll('[data-metric]').forEach(function(b){ b.addEventListener('click',function(){ CMP.metric=b.getAttribute('data-metric'); keepPlace(); }); });
+  app.querySelectorAll('[data-view]').forEach(function(b){ b.addEventListener('click',function(){ CMP.view=b.getAttribute('data-view'); keepPlace(); }); });
   var tip=document.getElementById('cmpTip');
   function place(x,y){ tip.style.left=Math.max(8,Math.min(x+14,window.innerWidth-tip.offsetWidth-8))+'px'; tip.style.top=Math.max(8,Math.min(y+14,window.innerHeight-tip.offsetHeight-8))+'px'; }
-  app.querySelectorAll('.cmp-row').forEach(function(r){
+  app.querySelectorAll('.cmp-row,.cmp-slice').forEach(function(r){
     function show(x,y){ tip.innerHTML=r.getAttribute('data-tip'); tip.style.display='block'; place(x,y); }
     r.addEventListener('mousemove',function(e){ show(e.clientX,e.clientY); });
     r.addEventListener('mouseleave',function(){ tip.style.display='none'; });
-    r.addEventListener('focus',function(){ var b=r.getBoundingClientRect(); show(b.left+120,b.top+20); });
+    r.addEventListener('focus',function(){ var b=r.getBoundingClientRect(); show(b.left+Math.min(120,b.width/2),b.top+20); });
     r.addEventListener('blur',function(){ tip.style.display='none'; });
   });
 }
